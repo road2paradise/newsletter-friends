@@ -144,6 +144,8 @@ def _proxy_drive_image_sources(rendered_html: str) -> str:
     """Use same-origin image URLs so Drive photos display in the browser."""
 
     def replace_source(match):
+        if "drive.google.com/thumbnail" in match.group("url"):
+            return match.group(0)  # video still, not a Drive photo
         file_id = _drive_file_id(match.group("url"))
         if not file_id:
             return match.group(0)
@@ -210,6 +212,9 @@ def _replace_browser_cids(
     image_sources = [newsletter.background_url]
     image_sources.extend(
         picture[0] for picture in newsletter.email_data.get("images", [])
+    )
+    image_sources.extend(
+        video[0] for video in newsletter.email_data.get("videos", [])
     )
 
     def replace_image(match):
@@ -380,7 +385,7 @@ def _dashboard_html(snapshot: PreviewSnapshot, variant: str) -> str:
         <a class="action" href="$email_url" target="_blank" rel="noopener">Open email only</a>
     </header>
     <div class="notice">This page only reads the sheet. It cannot send email or advance the edition counter.</div>
-    <iframe title="Rendered newsletter" src="$email_url" sandbox=""></iframe>
+    <iframe title="Rendered newsletter" src="$email_url" sandbox="allow-popups allow-popups-to-escape-sandbox"></iframe>
 </body>
 </html>""")
     return template.substitute(

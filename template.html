@@ -4,7 +4,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Chatime Newsletter</title>
+    <title>Rona Monthly newsletter</title>
     <link href="https://fonts.googleapis.com/css2?family=Source+Serif+4:wght@400;600;700&amp;display=swap" rel="stylesheet">
     <style>
         body {
@@ -119,13 +119,40 @@
     </table>
     {%- endmacro %}
 
+    {% macro video_card(src, name, caption, url) -%}
+    <table class="video-card" role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%; margin-bottom:22px; border:1px solid #eee6de; border-radius:10px; overflow:hidden;">
+        {% if src %}
+        <tr>
+            <td align="center" bgcolor="#faf5f1" style="background-color:#faf5f1; text-align:center;">
+                <a href="{{ url }}" target="_blank" style="display:block; text-decoration:none;">
+                    <img class="email-image" src="{{ src }}" width="530" alt="Watch {{ name }}'s video" style="display:block; width:100%; max-width:100%; height:auto; margin:0 auto;">
+                </a>
+            </td>
+        </tr>
+        {% endif %}
+        <tr>
+            <td class="answer-cell" bgcolor="#faf5f1" style="padding:13px 16px 15px; border-top:1px solid #eee6de; background-color:#faf5f1; color:#000000; font-family:'Source Serif 4', Georgia, 'Times New Roman', serif;">
+                {% if name %}<p class="response-name" style="margin:0 0 2px; color:#133f63; font-size:15px; font-weight:700; line-height:1.4;">{{ name }}</p>{% endif %}
+                {% if caption %}<p style="margin:0; color:#000000; font-size:15px; line-height:1.5;">{{ caption }}</p>{% endif %}
+                <table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin-top:10px;">
+                    <tr>
+                        <td bgcolor="#133f63" style="border-radius:8px;">
+                            <a href="{{ url }}" target="_blank" style="display:inline-block; padding:9px 16px; color:#ffffff; font-size:15px; font-weight:600; line-height:1.25; text-decoration:none;">&#9654;&#xFE0E;&nbsp;Watch video</a>
+                        </td>
+                    </tr>
+                </table>
+            </td>
+        </tr>
+    </table>
+    {%- endmacro %}
+
     <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="#f3eee8" style="width:100%; background-color:#f3eee8;">
         <tr>
             <td class="outer-padding" align="center" bgcolor="#f3eee8" style="padding:32px 16px; background-color:#f3eee8;">
                 <table class="email-card" role="presentation" width="600" cellpadding="0" cellspacing="0" border="0" bgcolor="#ffffff" style="width:100%; max-width:600px; background-color:#ffffff; border-radius:14px; overflow:hidden;">
                     <tr>
                         <td align="center" bgcolor="#faf5f1" style="border-top:4px solid #133f63; background-color:#faf5f1; text-align:center;">
-                            <img class="email-image" src="{{ background_url }}" width="600" alt="Chatime Newsletter cover image" style="display:block; width:100%; max-width:600px; height:auto; margin:0 auto;">
+                            <img class="email-image" src="{{ background_url }}" width="600" alt="Rona Monthly newsletter cover image" style="display:block; width:100%; max-width:600px; height:auto; margin:0 auto;">
                         </td>
                     </tr>
                     <tr>
@@ -134,7 +161,7 @@
                                 Monthly catch-up
                             </p>
                             <h1 class="email-title" style="margin:0; color:#000000; font-family:Georgia, 'Times New Roman', serif; font-size:36px; font-weight:700; line-height:1.2;">
-                                Chatime Newsletter
+                                Rona Monthly newsletter
                             </h1>
                             <p class="issue-meta" style="margin:8px 0 0; color:#6f6a65; font-size:15px; line-height:1.5;">
                                 Issue No. {{ edition_number }}&nbsp;&nbsp;•&nbsp;&nbsp;{{ date.strftime("%A, %B %d") }}
@@ -179,7 +206,7 @@
                             {% endfor %}
 
                             <h2 class="section-title" style="margin:36px 0 14px; padding-bottom:10px; border-bottom:1px solid #eee6de; color:#133f63; font-family:Georgia, 'Times New Roman', serif; font-size:21px; font-weight:700; letter-spacing:0.1px; line-height:1.25;">
-                                🤫 Any confessions you would like to make...
+                                🤫 Any interesting, funny, or embarrassing moments?
                             </h2>
                             {% for answer in confessions %}
                                 {{ answer_card(answer[0], answer[1]) }}
@@ -191,6 +218,15 @@
                             {% for picture in images %}
                                 {{ photo_card(picture[0], picture[1], picture[2], picture[2]) }}
                             {% endfor %}
+
+                            {% if videos | default([]) %}
+                            <h2 class="section-title" style="margin:36px 0 14px; padding-bottom:10px; border-bottom:1px solid #eee6de; color:#133f63; font-family:Georgia, 'Times New Roman', serif; font-size:21px; font-weight:700; letter-spacing:0.1px; line-height:1.25;">
+                                🎬 Videos
+                            </h2>
+                            {% for video in videos %}
+                                {{ video_card(video[0], video[1], video[2], video[3]) }}
+                            {% endfor %}
+                            {% endif %}
 
                             {#
                             Inactive 2025 Wrapped content, preserved for a future

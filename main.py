@@ -22,6 +22,8 @@ import smtplib
 import re
 from pathlib import Path
 
+from media import media_column, split_links, video_details
+
 
 BASE_DIR = Path(__file__).resolve().parent
 
@@ -74,8 +76,8 @@ class Newsletter:
         names = self.data_df["Your Name"].to_list()
         one_good_thing = self.data_df["☀️ One Good Thing!"].to_list()
         life_updates = self.data_df["✨ Any life updates?"].to_list()
-        images = [self.data_df[f"Image {i}"].to_list() for i in range(1, self.num_images + 1)]
         captions = [self.data_df[f"Caption {i}"].to_list() for i in range(1, self.num_images + 1)]
+        photos, videos = self._photos_and_videos(names, captions)
         food_spot = self.data_df['😋 Food spot of the month?'].to_list()
         confessions = self.data_df['🤫 Any interesting, funny, or embarrassing moments?'].to_list()
 
@@ -106,7 +108,7 @@ class Newsletter:
             question_mode = "text"
 
         self.email_data = {
-            "subject": "Chatime Newsletter 🍵",
+            "subject": "Rona Chat Monthly newsletter",
             "question_title": self.data_df.columns[2],
             "question_answers": question_answers,
             "question_mode": question_mode,
@@ -114,13 +116,12 @@ class Newsletter:
             "one_good_thing": [(name, ogt) for ogt, name in zip(one_good_thing, names) if ogt != ''],
             "food_spot": [(name, fs) for fs, name in zip(food_spot, names) if fs != ''],
             "confessions": [(name, c) for c, name in zip(confessions, names) if c != ''],
-            "images": [[self._drive_direct_url(images[i][j]), names[j], captions[i][j]] for j in range(len(names)) for i in range(len(images)) if images[i][j] != ''],
+            "images": photos,
+            "videos": videos,
             "date": self.datetime_now,
             "next_date": self.datetime_now + self.time_delta,
             "edition_number": edition_number(update_log=update_edition),
             "background_url": self.background_url,
-            # "special_images": [],
-            # "extra_images": [],
         }
 
         # special edition
@@ -140,7 +141,7 @@ class Newsletter:
                 ["https://drive.google.com/uc?export=view&id=1pU2sp4Kk8Oy0FjV2SbFbYxYFRUEI6fzI", "instagram3", "chatime instagram 3"]
             ]
 
-        self.max_image_byte = 25. / (1 + len(self.email_data["images"])) # + len(self.email_data["extra_images"]) + len(self.email_data["special_images"]))
+        self.max_image_byte = 25. / (1 + len(self.email_data["images"]) + len(self.email_data["videos"])) # + len(self.email_data["extra_images"]) + len(self.email_data["special_images"]))
         self.email_content = template.render(self.email_data)
         self.email_content_spark = template_spark.render(self.email_data)
 
@@ -176,9 +177,12 @@ class Newsletter:
         target_max_image_byte = self.max_image_byte if max_image_byte is None else max_image_byte
         for i, (url, _, _) in enumerate([[self.background_url, '', '']] 
                                         + self.email_data["images"] 
+                                        + [video[:3] for video in self.email_data["videos"]]
                                         # + self.email_data["special_images"] 
                                         # + self.email_data["extra_images"]
             ):
+            if not url:
+                continue
             image_data = self._open_remote_image(url)
             if image_data is None:
                 continue
@@ -199,11 +203,35 @@ class Newsletter:
             print("image", i, byte_buffer.tell() / 1000000)
 
     def _spark_budget_mb(self):
-        asset_count = 1 + len(self.email_data["images"])
+        asset_count = 1 + len(self.email_data["images"]) + len(self.email_data["videos"])
         if self.email_data.get("question_mode") == "diyl_gif":
             asset_count += len(self.email_data["question_answers"])
         # ~28% overhead buffer for base64 + MIME wrappers.
         return (25.0 * 0.72) / max(asset_count, 1)
+
+    def _photos_and_videos(self, names, captions):
+        '''
+        Return photos as [url, name, caption] and videos as
+        [thumbnail_url, name, caption, watch_url].
+        '''
+        columns = [media_column(self.data_df.columns, i) for i in range(1, self.num_images + 1)]
+        cells = [self.data_df[column].to_list() for column in columns]
+        photos, videos = [], []
+        for j, name in enumerate(names):
+            for i, column in enumerate(columns):
+                cell, caption = cells[i][j], captions[i][j]
+                if cell == '':
+                    continue
+                if not column.startswith("Image / Video"):
+                    photos.append([self._drive_direct_url(cell), name, caption])
+                    continue
+                for link in split_links(cell):
+                    video = video_details(link)
+                    if video:
+                        videos.append([video[0], name, caption, video[1]])
+                    else:
+                        photos.append([self._drive_direct_url(link), name, caption])
+        return photos, videos
 
     def _drive_file_id(self, url: str):
         normalized = str(url).strip()
@@ -214,6 +242,8 @@ class Newsletter:
 
     def _drive_url_candidates(self, url: str):
         normalized = str(url).strip()
+        if "drive.google.com/thumbnail" in normalized:
+            return [normalized]  # video still: never download the video itself
         file_id = self._drive_file_id(normalized)
         if file_id is None:
             return [normalized]

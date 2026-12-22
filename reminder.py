@@ -16,6 +16,8 @@ import requests
 import smtplib
 import random
 
+from media import media_column, split_links, video_details
+
 class Reminder:
 
     def __init__(self, sender, recipients, recipients_spark, password, sheet_id, sheet_name, form_url):
@@ -38,12 +40,25 @@ class Reminder:
             template = Template(f.read())
         self.email_data = {
             "subject": "💌 Newsletter Reminder " + self.datetime_now.strftime("%m/%d"),
-            "image_url": random.choice(
-                [x for i in range(1, 4) for x in self.data_df[f"Image {i}"].to_list() if x]
-                ).replace('open?', 'uc?export=view&'),
+            "image_url": (self.random_photo() or '').replace('open?', 'uc?export=view&'),
             "form_url": form_url
         }
         self.email_content = template.render(self.email_data)
+
+    def random_photo(self):
+        '''
+        Return the link of a randomly chosen photo, skipping videos, or None
+        '''
+        links = []
+        for i in range(1, 4):
+            column = media_column(self.data_df.columns, i)
+            for cell in self.data_df[column].to_list():
+                links += split_links(cell)
+        random.shuffle(links)
+        for link in links:
+            if not video_details(link):
+                return link
+        return None
 
     def send_email(self):
         '''
@@ -53,7 +68,8 @@ class Reminder:
         msg['Subject'] = self.email_data["subject"]
         msg['From'] = self.sender
         msg['To'] = self.sender
-        self.image_to_byte(msg)
+        if self.email_data["image_url"]:
+            self.image_to_byte(msg)
         msg.attach(MIMEText(self.email_content, "html"))
 
         with smtplib.SMTP_SSL('smtp.gmail.com', 465) as smtp_server:

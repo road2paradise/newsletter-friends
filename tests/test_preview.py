@@ -12,7 +12,9 @@ from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
 import main
+import media
 import preview
+import reminder
 
 
 class EditionNumberTests(unittest.TestCase):
@@ -200,6 +202,139 @@ class PreviewRenderingTests(unittest.TestCase):
             rendered["spark"].count('class="photo-card"'),
             2,
         )
+
+    def _media(self, column, cells, content_type="image/jpeg", url="https://drive.google.com/uc", still_type="image/jpeg"):
+        """Sort cells with a simulated Drive reply; returns (photos, videos)."""
+        media._drive_file_is_video.cache_clear()
+        self.addCleanup(media._drive_file_is_video.cache_clear)
+
+        def reply(requested_url, **kwargs):
+            is_still = "/thumbnail" in requested_url
+            response = mock.MagicMock(
+                headers={"Content-Type": still_type if is_still else content_type},
+                url=url,
+                ok=True,
+                status_code=200,
+            )
+            response.__enter__.return_value = response
+            return response
+
+        newsletter = main.Newsletter.__new__(main.Newsletter)
+        newsletter.num_images = 1
+        newsletter.data_df = main.pd.DataFrame({f"{column} 1": cells})
+        with mock.patch.object(media.requests, "get", side_effect=reply) as get:
+            result = newsletter._photos_and_videos(
+                ["Name"] * len(cells), [["Caption"] * len(cells)]
+            )
+        self.drive_requests = get.call_count
+        return result
+
+    def test_combined_column_sorts_photos_and_videos(self):
+        link = "https://drive.google.com/open?id=1KpMZ5iHXvc2SeFd3D8JknsccfNZKGeQl"
+        photo = "https://drive.google.com/uc?export=view&id=1KpMZ5iHXvc2SeFd3D8JknsccfNZKGeQl"
+        sign_in = "https://accounts.google.com/v3/signin"
+        for content_type, url, is_video in (
+            ("image/jpeg", photo, False),
+            ("video/mp4", photo, True),
+            ("text/html; charset=utf-8", photo, True),  # too big to virus-scan
+            ("text/html; charset=utf-8", sign_in, False),  # private file
+        ):
+            photos, videos = self._media("Image / Video", [link], content_type, url)
+            self.assertEqual((len(photos), len(videos)), (int(not is_video), int(is_video)))
+            if is_video:
+                self.assertIn("/thumbnail?id=1KpMZ5", videos[0][0])
+                self.assertTrue(videos[0][3].endswith("/view"))
+            else:
+                self.assertEqual(photos, [[photo, "Name", "Caption"]])
+
+    def test_drive_video_without_a_still_keeps_only_the_button(self):
+        link = "https://drive.google.com/open?id=1KpMZ5iHXvc2SeFd3D8JknsccfNZKGeQl"
+        photos, videos = self._media(
+            "Image / Video", [link], "video/mp4", still_type="text/html"
+        )
+        self.assertEqual(photos, [])
+        self.assertEqual(videos[0][0], "")
+        self.assertTrue(videos[0][3].endswith("/view"))
+
+    def test_video_site_links_need_no_drive_request(self):
+        still = "https://img.youtube.com/vi/dQw4w9WgXcQ/hqdefault.jpg"
+        for link, thumbnail in (
+            ("https://www.youtube.com/watch?app=x&v=dQw4w9WgXcQ&t=5", still),
+            ("https://youtu.be/dQw4w9WgXcQ?si=abc", still),
+            ("https://youtube.com/shorts/dQw4w9WgXcQ", still),
+            ("https://vimeo.com/12345", ""),
+        ):
+            photos, videos = self._media("Image / Video", [link])
+            self.assertEqual(photos, [], msg=link)
+            self.assertEqual(videos, [[thumbnail, "Name", "Caption", link]])
+            self.assertEqual(self.drive_requests, 0)
+
+    def test_combined_column_handles_several_files_and_ignores_text(self):
+        links = "https://example.test/a.jpg, https://youtu.be/dQw4w9WgXcQ"
+        photos, videos = self._media(
+            "Image / Video", [links, "", 123, "javascript:alert(1)"]
+        )
+        self.assertEqual((len(photos), len(videos)), (1, 1))
+
+    def test_original_image_column_stays_photos_only(self):
+        photos, videos = self._media(
+            "Image", ["https://drive.google.com/open?id=1KpMZ5iHXvc2"], "video/mp4"
+        )
+        self.assertEqual((len(photos), videos, self.drive_requests), (1, [], 0))
+
+    def _reminder_html(self, image_url):
+        email = reminder.Reminder.__new__(reminder.Reminder)
+        email.datetime_now = datetime(2026, 12, 23, tzinfo=timezone.utc)
+        email.data_df = main.pd.DataFrame({
+            f"Image / Video {i}": [image_url] if image_url else [] for i in (1, 2, 3)
+        })
+        reminder.form_url = "https://example.test/form"
+        self.addCleanup(delattr, reminder, "form_url")
+        cwd = os.getcwd()
+        os.chdir(preview.BASE_DIR)
+        self.addCleanup(os.chdir, cwd)
+        email.generate_email()
+        return email.email_content
+
+    def test_reminder_without_photos_leaves_the_photo_out(self):
+        document = self._reminder_html(None)
+        self.assertNotIn("cid:image", document)
+        self.assertNotIn("Randomly chosen photo", document)
+        self.assertIn("https://example.test/form", document)
+
+    def test_reminder_with_a_photo_keeps_it(self):
+        document = self._reminder_html("https://example.test/a.jpg")
+        self.assertIn('src="cid:image"', document)
+        self.assertIn("Randomly chosen photo", document)
+
+    def test_reminder_photo_is_never_a_video(self):
+        email = reminder.Reminder.__new__(reminder.Reminder)
+        email.data_df = main.pd.DataFrame({
+            "Image / Video 1": ["https://youtu.be/dQw4w9WgXcQ"] * 5,
+            "Image / Video 2": ["", "", "https://example.test/a.jpg", "", ""],
+            "Image / Video 3": [""] * 5,
+        })
+        for _ in range(10):
+            self.assertEqual(email.random_photo(), "https://example.test/a.jpg")
+
+    def test_videos_link_out_and_match_attachment_numbers(self):
+        context = self._template_context()
+        context["videos"] = [
+            ["", "No Still", "", "https://vimeo.com/1"],
+            ["https://example.test/still.jpg", "Video Name", "Video Caption", "https://example.test/watch"],
+        ]
+        rendered = self._render_live_templates(context)
+        self.assertIn('src="https://example.test/still.jpg"', rendered["standard"])
+        # cover is 0, two photos are 1-2, so the second video is 4.
+        self.assertIn('src="cid:image4"', rendered["spark"])
+        self.assertNotIn("cid:image3", rendered["spark"])
+        for document in rendered.values():
+            self.assertEqual(document.count('href="https://example.test/watch"'), 2)
+            self.assertEqual(document.count('href="https://vimeo.com/1"'), 1)
+            self.assertIn("Video Caption", document)
+
+        for document in self._render_live_templates().values():
+            self.assertNotIn("🎬", document)
 
     def test_question_names_and_responses_share_one_line(self):
         rendered = self._render_live_templates()
