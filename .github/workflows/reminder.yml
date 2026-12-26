@@ -2,11 +2,9 @@ name: Reminder workflow
 
 on:
   schedule:
-    - cron: '0 11 27 9,11 *'
-    - cron: '0 12 27 4,6 *'
-    - cron: '0 11 28 1,3,10,12 *'
-    - cron: '0 12 28 5,7,8 *'
-    - cron: '0 11 25 2 *'
+    # Every day at 20:00 UTC: 9am in New Zealand (8am in winter). Reminders
+    # only send 7, 5, 3 and 1 days before the month ends; see schedule_check.py.
+    - cron: '0 20 * * *'
   workflow_dispatch:
 
 jobs:
@@ -28,7 +26,12 @@ jobs:
           python -m pip install pillow
           python -m pip install requests
           python -m pip install pillow-heif
+      - name: Check if today is a reminder day in New Zealand
+        id: when
+        run: python schedule_check.py reminder
       - name: Send reminder to friends
+        # a manual "Run workflow" always sends
+        if: steps.when.outputs.send == 'true' || github.event_name == 'workflow_dispatch'
         env:
           GMAIL_ADDRESS: ${{ secrets.GMAIL_ADDRESS }}
           APP_PASSWORD: ${{ secrets.APP_PASSWORD }}

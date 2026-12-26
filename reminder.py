@@ -17,6 +17,7 @@ import smtplib
 import random
 
 from media import media_column, split_links, video_details
+from schedule_check import days_left_in_month, last_day_of_month
 
 class Reminder:
 
@@ -39,11 +40,28 @@ class Reminder:
         with open('reminder.html', encoding="utf8") as f:
             template = Template(f.read())
         self.email_data = {
-            "subject": "💌 Newsletter Reminder " + self.datetime_now.strftime("%m/%d"),
+            "subject": "💌 Newsletter reminder: " + self.time_left(),
+            "deadline": self.deadline(),
             "image_url": (self.random_photo() or '').replace('open?', 'uc?export=view&'),
             "form_url": form_url
         }
         self.email_content = template.render(self.email_data)
+
+    def deadline(self):
+        '''
+        Return the last day to submit, e.g. "Thursday 31 December"
+        '''
+        day = last_day_of_month(self.datetime_now.date())
+        return f"{day:%A} {day.day} {day:%B}"
+
+    def time_left(self):
+        '''
+        Return how long is left to submit, e.g. "3 days left"
+        '''
+        days = days_left_in_month(self.datetime_now.date())
+        if days == 0:
+            return "last day to submit"
+        return f"{days} day{'s' if days != 1 else ''} left"
 
     def random_photo(self):
         '''

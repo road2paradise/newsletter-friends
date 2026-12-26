@@ -13,6 +13,7 @@ from urllib.request import Request, urlopen
 
 import main
 import media
+import schedule_check
 import preview
 import reminder
 
@@ -295,6 +296,28 @@ class PreviewRenderingTests(unittest.TestCase):
         self.addCleanup(os.chdir, cwd)
         email.generate_email()
         return email.email_content
+
+    def test_sending_days_follow_new_zealand_month_ends(self):
+        from datetime import date
+        newsletter_days = [day for day in range(1, 32)
+                           if schedule_check.should_send("newsletter", date(2026, 12, day))]
+        reminder_days = [day for day in range(1, 32)
+                         if schedule_check.should_send("reminder", date(2026, 12, day))]
+        self.assertEqual(newsletter_days, [31])
+        self.assertEqual(reminder_days, [24, 26, 28, 30])
+        self.assertTrue(schedule_check.should_send("newsletter", date(2028, 2, 29)))
+        self.assertFalse(schedule_check.should_send("newsletter", date(2027, 2, 27)))
+        self.assertEqual(schedule_check.last_day_of_next_month(date(2027, 1, 31)), date(2027, 2, 28))
+        self.assertEqual(schedule_check.last_day_of_next_month(date(2026, 12, 31)), date(2027, 1, 31))
+
+    def test_reminder_shows_days_left_and_deadline(self):
+        email = reminder.Reminder.__new__(reminder.Reminder)
+        for day, expected in ((24, "7 days left"), (30, "1 day left"), (31, "last day to submit")):
+            email.datetime_now = datetime(2026, 12, day, 9, tzinfo=timezone.utc)
+            self.assertEqual(email.time_left(), expected)
+        self.assertEqual(email.deadline(), "Thursday 31 December")
+        document = self._reminder_html(None)
+        self.assertIn("by Thursday 31 December!", document)
 
     def test_reminder_without_photos_leaves_the_photo_out(self):
         document = self._reminder_html(None)

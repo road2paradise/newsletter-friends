@@ -23,6 +23,7 @@ import re
 from pathlib import Path
 
 from media import media_column, split_links, video_details
+from schedule_check import last_day_of_next_month
 
 
 BASE_DIR = Path(__file__).resolve().parent
@@ -37,6 +38,7 @@ class Newsletter:
         self.recipients = recipients
         self.recipients_spark = recipients_spark
         self.frequency = frequency
+        self.frequency_unit = frequency_unit
         self.first_edition_date = first_edition_date
         self.password = password
         self.time_delta = {'month': relativedelta(months=+self.frequency), 'day': timedelta(days=self.frequency)}[frequency_unit]
@@ -119,7 +121,8 @@ class Newsletter:
             "images": photos,
             "videos": videos,
             "date": self.datetime_now,
-            "next_date": self.datetime_now + self.time_delta,
+            # monthly issues go out on the last day of each month
+            "next_date": last_day_of_next_month(self.datetime_now.date()) if self.frequency_unit == 'month' else self.datetime_now + self.time_delta,
             "edition_number": edition_number(update_log=update_edition),
             "background_url": self.background_url,
         }
